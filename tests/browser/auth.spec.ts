@@ -1,0 +1,34 @@
+import { test, expect } from '@playwright/test';
+test('existing account can sign in, reload, and reject an incorrect password', async ({ page, request }, info) => {
+  const email = `auth-${info.project.name}-${Date.now()}@example.com`;
+  const password = 'safe-test-password';
+  const registered = await request.post('/api/cockpit/auth/register', { data: { email, password, adult: true, terms: true } });
+  expect(registered.status()).toBe(201);
+  const errors: string[] = [];
+  page.on('pageerror', e => errors.push(e.message));
+  await page.goto('/');
+  await expect(page).toHaveTitle(/Naughty Pilot/);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('Email address').fill(email);
+  await page.getByLabel('Password', { exact: true }).fill('incorrect-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('Email or password is incorrect.');
+  await page.getByLabel('Password', { exact: true }).fill(password);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Make it yours.' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Make it yours.' })).toBeVisible();
+  expect(errors).toEqual([]);
+  await page.screenshot({ path: `/tmp/np-auth-${info.project.name}.png` });
+});
+test('non-JSON API outage is visible on the sign-in form', async ({ page }) => {
+  await page.route('**/api/cockpit/**', route => route.fulfill({ status: 503, contentType: 'text/plain', body: 'The page could not be found' }));
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('sign-in service is unavailable');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('Email address').fill('test@example.com');
+  await page.getByLabel('Password', { exact: true }).fill('test-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('sign-in service is unavailable');
+  await expect(page.getByRole('alert')).not.toContainText('Unexpected token');
+});

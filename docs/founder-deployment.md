@@ -118,3 +118,25 @@ now report only the intentional no-policy information notices for server-only ta
 The production Vercel project has its Supabase URL, public key and application origin set.
 Founder account creation, its singleton UUID binding, Supabase secret-key transfer and
 OpenAI credentials remain pending. No production redeployment has been performed yet.
+
+## Sign-in diagnostics
+
+The sign-in form now displays bootstrap API errors instead of hiding them. Non-JSON
+hosting failures show a service-unavailable message rather than a JSON parsing exception.
+Authentication outages and throttling return separate errors instead of incorrectly claiming
+that the password is wrong. Failed authentication never creates a session.
+
+If production cannot sign in, inspect the JSON response to `/api/cockpit/auth/me` and the
+login request in the browser network panel:
+
+- `BACKEND_NOT_CONFIGURED`: complete the missing server environment variables named in the response, then redeploy Vercel.
+- `FOUNDER_NOT_CONFIGURED`: create or invite the founder through Supabase Auth, bind that user's UUID in `np_founder`, and set the same `NP_ADMIN_USER_ID` on Vercel. Public registration remains disabled.
+- `DATABASE_UNAVAILABLE`: verify the server-only Supabase key, dedicated project URL, and migrations.
+- `EMAIL_CONFIRMATION_REQUIRED`: complete the founder's email confirmation in Supabase Auth.
+- `ORIGIN_DENIED`: set `NP_BASE_URL` to the exact browser origin for that deployment.
+- `INVALID_CREDENTIALS`: use the provisioned Supabase founder credentials. Accounts created in the local SQLite demo are separate.
+- `AUTH_UNAVAILABLE` or `AUTH_RATE_LIMITED`: retry after the provider recovers or the throttling interval passes.
+
+Enter credentials through the hosting platform's secure settings, never in Git or chat.
+Local fixture tests validate error handling and session behavior but do not verify production
+credentials or establish that the public deployment is ready.

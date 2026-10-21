@@ -282,7 +282,13 @@ export function createFounderRouter({
       const login = await req.backend
         .auth()
         .auth.signInWithPassword({ email, password });
-      if (login.error || !login.data.session)
+      if (login.error?.status === 429)
+        throw fault(429, "AUTH_RATE_LIMITED", "Too many sign-in attempts. Please wait and try again.");
+      if (login.error && (login.error.status === 0 || login.error.status >= 500 || login.error.name === "AuthRetryableFetchError"))
+        throw fault(503, "AUTH_UNAVAILABLE", "The sign-in service is temporarily unavailable. Please try again shortly.");
+      if (login.error?.code === "email_not_confirmed")
+        throw fault(403, "EMAIL_CONFIRMATION_REQUIRED", "The administrator account needs email confirmation. Complete its setup in Supabase.");
+      if (login.error || !login.data?.session)
         throw fault(
           401,
           "INVALID_CREDENTIALS",

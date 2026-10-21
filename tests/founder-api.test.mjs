@@ -314,3 +314,30 @@ test("validation rejects forged webhook signatures, stale requests and fractiona
   assert.throws(() => revenue(1.001));
   assert.throws(() => configuration({}), /Backend setup required/);
 });
+
+test('founder login distinguishes provider outages, throttling and email setup from incorrect credentials', async (t) => {
+  const backend = await testBackend();
+  let providerError;
+  backend.auth = () => ({ auth: { signInWithPassword: async () => ({ data: { session: null }, error: providerError }) } });
+  const app = express();
+  app.use(express.json());
+  app.use(createFounderRouter({ config: { origin: 'https://founder.example', adminId: founderId }, backend }));
+  const server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(async () => { await new Promise(r => server.close(r)); await backend.close(); });
+  for (const [error, status, code] of [
+    [{ status: 503, message: 'private provider detail' }, 503, 'AUTH_UNAVAILABLE'],
+    [{ status: 0, name: 'AuthRetryableFetchError' }, 503, 'AUTH_UNAVAILABLE'],
+    [{ status: 429 }, 429, 'AUTH_RATE_LIMITED'],
+    [{ status: 400, code: 'email_not_confirmed' }, 403, 'EMAIL_CONFIRMATION_REQUIRED'],
+    [{ status: 400, code: 'invalid_credentials' }, 401, 'INVALID_CREDENTIALS'],
+  ]) {
+    providerError = error;
+    const response = await fetch(`http://127.0.0.1:${server.address().port}/api/cockpit/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'founder@example.com', password: 'fixture-password' }) });
+    assert.equal(response.status, status);
+    const body = await response.json();
+    assert.equal(body.code, code);
+    assert.ok(!body.error.includes('private provider detail'));
+    assert.equal(response.headers.get('set-cookie'), null);
+  }
+});

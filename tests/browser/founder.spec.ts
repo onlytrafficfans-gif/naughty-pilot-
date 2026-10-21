@@ -57,3 +57,37 @@ test("founder controls preserve cockpit and enforce pause and explicit approval"
     fullPage: true,
   });
 });
+
+test('founder sign-in reveals missing setup and recovers when the API is ready', async ({ page }) => {
+  const issues: string[] = [];
+  page.on('pageerror', e => issues.push(e.message));
+  await page.route('**/api/cockpit/auth/me', route => route.fulfill({
+    status: 503, contentType: 'application/json',
+    body: JSON.stringify({ error: 'Backend setup required: NP_ADMIN_USER_ID.', code: 'BACKEND_NOT_CONFIGURED' }),
+  }));
+  await page.goto('/');
+  await expect(page).toHaveTitle(/Naughty Pilot/);
+  await expect(page.getByRole('alert')).toContainText('Backend setup required: NP_ADMIN_USER_ID.');
+  await expect(page.getByRole('button', { name: 'Create account', exact: true })).toHaveCount(0);
+  await page.unroute('**/api/cockpit/auth/me');
+  await page.getByLabel('Email address').fill('founder@example.com');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Your growth, at a glance.' })).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'Your growth, at a glance.' })).toBeVisible();
+  expect(issues).toEqual([]);
+});
+
+test('founder sign-in handles a hosting error page without a JSON crash', async ({ page }, info) => {
+  await page.route('**/api/cockpit/auth/**', route => route.fulfill({ status: 503, contentType: 'text/plain', body: 'The page could not be found' }));
+  await page.goto('/');
+  await expect(page.getByRole('alert')).toContainText('sign-in service is unavailable');
+  await page.getByLabel('Email address').fill('founder@example.com');
+  await page.getByLabel('Password', { exact: true }).fill('fixture-password');
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('sign-in service is unavailable');
+  await expect(page.getByRole('alert')).not.toContainText('Unexpected token');
+  await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
+  await page.screenshot({ path: `/tmp/np-founder-auth-${info.project.name}.png` });
+});

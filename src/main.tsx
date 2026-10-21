@@ -85,7 +85,14 @@ async function api(path: string, method = "GET", body?: any) {
     headers: body ? { "Content-Type": "application/json" } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   });
-  const data = await r.json();
+  const raw = await r.text();
+  let data: any;
+  try {
+    data = JSON.parse(raw);
+    if (!data || typeof data !== "object") throw new Error();
+  } catch {
+    throw Object.assign(new Error("The sign-in service is unavailable. Please try again shortly. If this continues, the backend deployment needs attention."), { status: r.status });
+  }
   if (!r.ok)
     throw Object.assign(new Error(data.error || "Something went wrong."), {
       status: r.status,
@@ -315,9 +322,11 @@ function Modal({
 function Auth({
   onSuccess,
   founderOnly = false,
+  connectionError,
 }: {
-  onSuccess: () => void;
+  onSuccess: () => Promise<void>;
   founderOnly?: boolean;
+  connectionError?: string;
 }) {
   const [register, setRegister] = useState(!founderOnly),
     [email, setEmail] = useState(""),
@@ -338,7 +347,7 @@ function Auth({
         adult,
         terms,
       });
-      onSuccess();
+      await onSuccess();
     } catch (e: any) {
       setError(e.message);
     } finally {
@@ -457,10 +466,10 @@ function Auth({
               </label>
             </>
           )}
-          {error && (
+          {(error || connectionError) && (
             <div className="inline-error" role="alert">
               <AlertCircle size={16} />
-              {error}
+              {error || connectionError}
             </div>
           )}
           <button className="button primary full" disabled={busy}>
@@ -924,6 +933,7 @@ export function App() {
     setProfile(s.profile);
   }
   async function bootup() {
+    setError("");
     try {
       const d = await api("/auth/me");
       setFounderOnly(founderBuild || !!d.founder_only);
@@ -1014,7 +1024,7 @@ export function App() {
         <p>Opening your cockpit…</p>
       </div>
     );
-  if (!user) return <Auth onSuccess={bootup} founderOnly={founderOnly} />;
+  if (!user) return <Auth onSuccess={bootup} founderOnly={founderOnly} connectionError={error} />;
   if (!profile?.onboarded)
     return <Onboarding user={user} existing={profile} onComplete={bootup} />;
   if (!state)
