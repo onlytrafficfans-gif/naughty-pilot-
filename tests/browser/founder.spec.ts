@@ -23,7 +23,7 @@ test("founder controls preserve cockpit and enforce pause and explicit approval"
     .click();
   const controls = page.getByRole("region", { name: "Founder controls" });
   await expect(
-    controls.getByText("Real spending is disabled.", { exact: false }),
+    controls.getByText("Real spending is disabled for this planning workflow.", { exact: false }),
   ).toBeVisible();
   if (
     await controls.getByRole("button", { name: "Resume planning" }).isEnabled()
@@ -108,7 +108,7 @@ test("Command Center generates and saves copy and previews a provider quote", as
   await expect(page.getByRole("button", { name: "Generate proposal" })).toBeEnabled();
   await page.goto("/home");
   await page.getByRole("button", { name: "Create Content", exact: true }).click();
-  await page.getByLabel("Brief").fill("Write a short launch caption.");
+  await page.getByLabel("Brief", { exact: true }).fill("Write a short launch caption.");
   await page.getByRole("button", { name: "Run tool" }).click();
   await expect(page.getByText("Creative fixture copy", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "Save copy to Content Library" }).click();
@@ -124,4 +124,40 @@ test("Command Center generates and saves copy and previews a provider quote", as
   await page.getByRole("button", { name: "Get OnlyTraffic quote" }).click();
   await expect(page.getByText("Eligible · $10.00 total · $2.00 per subscriber")).toBeVisible();
   expect(errors).toEqual([]);
+});
+
+test("owner can authorize and submit a fixture CPC launch", async ({ page }, info) => {
+  await page.goto("/");
+  await page.getByLabel("Email address").fill("founder@example.com");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.getByRole("button", { name: "Founder controls", exact: true }).click();
+  const resume = page.getByRole("button", { name: "Resume planning" });
+  await expect(resume).toBeVisible();
+  if (await resume.isEnabled()) await resume.click();
+  await expect(page.getByRole("button", { name: "Generate proposal" })).toBeEnabled();
+  await page.goto("/settings");
+  await expect(page.getByRole("heading", { name: "Media buying permissions" })).toBeVisible();
+  await expect(page.getByLabel("Authorize OnlyTraffic spending")).toBeVisible();
+  await page.getByLabel("Authorize OnlyTraffic spending").check();
+  await page.getByLabel("Per-operation commitment limit (USD)", { exact: true }).fill("100");
+  await page.getByLabel("Daily commitment limit (USD)", { exact: true }).fill("500");
+  await page.getByLabel("Monthly commitment limit (USD)", { exact: true }).fill("1000");
+  const saved = page.waitForResponse((response) => response.url().endsWith("/api/cockpit/execution/settings") && response.request().method() === "PUT", { timeout: 5000 });
+  await page.getByRole("button", { name: "Save permissions" }).click();
+  const saveResponse = await saved;
+  expect(saveResponse.ok(), await saveResponse.text()).toBe(true);
+  await expect(page.getByText("Permissions saved.")).toBeVisible();
+  await page.goto("/traffic-engine");
+  await page.getByRole("button", { name: "Test connection", exact: true }).click();
+  await expect(page.getByText("Connected · $500.00 in wallet")).toBeVisible();
+  await page.getByRole("button", { name: "Load CPC buying options" }).click();
+  await page.getByLabel("OnlyTraffic creative").selectOption("cpcr_fixture");
+  await page.getByLabel("Campaign name", { exact: true }).fill(`Fixture ${info.project.name}`);
+  await page.getByLabel("Total budget (USD)", { exact: true }).fill("100");
+  await page.getByLabel("Daily budget (USD)", { exact: true }).fill("20");
+  await page.getByLabel("Maximum bid per click (USD)", { exact: true }).fill("0.20");
+  await page.getByRole("button", { name: "Queue launch" }).click();
+  await expect(page.getByText("cpc launch · submitted · $100.00 · cpcp_fixture", { exact: true }).last()).toBeVisible();
+  await page.screenshot({ path: info.outputPath("execution.png"), fullPage: true });
 });

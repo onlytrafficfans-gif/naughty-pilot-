@@ -19,6 +19,9 @@ import { openaiJSON } from "../_openai.mjs";
 import { analyzeWebsite } from "../_shared.mjs";
 import { intelligenceSkills, resolveIntelligenceTool, runIntelligence } from "../intelligence.mjs";
 import { createOnlyTraffic } from "../onlytraffic.mjs";
+import { cpcOrder, executionService, executionSettings, prepareExecution, providerId } from "../execution.mjs";
+import { synchronize } from "../execution-worker.mjs";
+import { createImageProvider, imageBucket, maxImageBytes } from "../image-provider.mjs";
 
 const cookieOptions = {
   httpOnly: true,
@@ -60,6 +63,7 @@ export function createFounderRouter({
   intelligence = runIntelligence,
   analyzeLandingPage = analyzeWebsite,
   onlyTraffic = createOnlyTraffic(),
+  imageProvider = createImageProvider(),
 } = {}) {
   const router = express.Router();
   router.use((req, res, next) => {
@@ -249,6 +253,8 @@ export function createFounderRouter({
         .eq("singleton", true)
         .single(),
     );
+  const executionPolicy = (req) => result(req.backend.db.from("np_execution_settings")
+    .select("*").eq("creator_id", req.user.id).maybeSingle());
 
   route(
     "get",
@@ -482,7 +488,7 @@ export function createFounderRouter({
     throw fault(
       423,
       "SPENDING_DISABLED",
-      "Real spending is disabled. No paid-provider execution is implemented.",
+      "Local campaign approval cannot spend. Use Traffic Engine for OnlyTraffic execution.",
     );
   });
   for (const [action, paused] of [
@@ -498,7 +504,7 @@ export function createFounderRouter({
             req.body.reason ||
               (paused
                 ? "Emergency pause"
-                : "Planning resumed; real spending remains disabled"),
+                : "Planning resumed. Provider spending follows Media Buying permissions."),
             "Reason",
             500,
           ),
@@ -581,6 +587,7 @@ export function createFounderRouter({
       old = await owned(req, "np_records", req.params.id);
     if (old.kind !== kind) throw fault(404, "NOT_FOUND", "Not found.");
     const data = await workspaceValues(req, kind, old.data?.caption?.length);
+    if (kind === "content" && old.data.image_path) data.image_path = old.data.image_path;
     res.json({
       item: flatten(
         await result(
@@ -606,6 +613,8 @@ export function createFounderRouter({
         .eq("id", old.id)
         .eq("creator_id", req.user.id),
     );
+    if (kind === "content" && old.data?.image_path?.startsWith(req.user.id + "/"))
+      await req.backend.db.storage.from(imageBucket).remove([old.data.image_path]).catch(() => {});
     res.json({ ok: true });
   });
 
@@ -756,6 +765,129 @@ export function createFounderRouter({
   route("get", "/api/cockpit/traffic/onlytraffic", async (req, res) => {
     res.json(await onlyTraffic.overview(req.query.page ?? "1"));
   });
+  route("get", "/api/cockpit/traffic/connection", async (_req, res) => {
+    res.json(await onlyTraffic.connection());
+  });
+  route("get", "/api/cockpit/traffic/buying-options", async (req, res) => {
+    res.json(await onlyTraffic.buyingOptions(req.query.page ?? "1"));
+  });
+  route("get", "/api/cockpit/traffic/cpc-stats/:id", async (req, res) => {
+    res.json(await onlyTraffic.campaignStats(providerId(req.params.id, "cpcp")));
+  });
+  route("post", "/api/cockpit/traffic/cpc-quote", async (req, res) => {
+    res.json(await onlyTraffic.cpcQuote(cpcOrder(req.body)));
+  });
+  route("post", "/api/cockpit/traffic/creatives", async (req, res) => {
+    const asset = await owned(req, "np_records", requiredUUID(req.body.asset_id, "Image asset"));
+    if (asset.kind !== "content" || !asset.data?.image_path?.startsWith(req.user.id + "/"))
+      throw fault(422, "ASSET_NOT_IMAGE", "Choose an image stored in Content Studio.");
+    const accountId = req.body.of_account_id;
+    if (!Number.isSafeInteger(accountId) || accountId <= 0) throw fault(400, "INVALID_INPUT", "Choose a connected OnlyFans account.");
+    const name = text(req.body.name, "Creative name", 255);
+    const description = text(req.body.description, "Creative description", 2000);
+    const file = await result(req.backend.db.storage.from(imageBucket).download(asset.data.image_path));
+    if (file.size > maxImageBytes) throw fault(422, "ASSET_TOO_LARGE", "Choose a smaller creative image.");
+    const id = await onlyTraffic.submitCreative({ accountId, name, description, image: await file.arrayBuffer() });
+    res.status(201).json({ id });
+  });
+  route("post", "/api/cockpit/content/images", async (req, res) => {
+    const prompt = text(req.body.prompt, "Image brief", 6000);
+    const title = text(req.body.title, "Asset title", 90);
+    const { size, count } = req.body;
+    if (!["1024x1024", "1536x1024", "1024x1536"].includes(size) ||
+        !Number.isInteger(count) || count < 1 || count > 4)
+      throw fault(400, "INVALID_INPUT", "Choose one to four images and a supported size.");
+    const imageControls = await controls(req);
+    if (imageControls.paused) throw fault(423, "PAUSED", "Resume planning before generating images.");
+    if (count > ((await executionPolicy(req))?.max_image_batch ?? 4))
+      throw fault(422, "GENERATION_LIMIT", "The requested batch exceeds the owner’s image limit.");
+    await rate(req, "images", 3);
+    const images = await imageProvider.generate({ prompt, size, count });
+    const currentControls = await controls(req);
+    if (currentControls.paused || currentControls.epoch !== imageControls.epoch)
+      throw fault(423, "PAUSED", "Planning was paused before the images could be saved.");
+    const bucket = req.backend.db.storage.from(imageBucket);
+    const uploaded = [];
+    try {
+      for (const [index, bytes] of images.entries()) {
+        const id = randomUUID();
+        const image_path = `${req.user.id}/${id}.png`;
+        await result(bucket.upload(image_path, bytes, { contentType: "image/png", upsert: false }));
+        uploaded.push({ id, creator_id: req.user.id, kind: "content", data: {
+          title: count > 1 ? `${title} ${index + 1}` : title, caption: prompt, source: "Other", image_path,
+        } });
+      }
+    } catch (error) {
+      if (uploaded.length) await bucket.remove(uploaded.map((item) => item.data.image_path)).catch(() => {});
+      throw error;
+    }
+    // Keep uploaded objects if the database response is ambiguous after a commit.
+    await result(req.backend.db.from("np_records").insert(uploaded));
+    res.status(201).json({ assets: uploaded.map(({ id, data }) => ({ id, title: data.title, url: `/api/cockpit/content/images/${id}` })) });
+  });
+  route("get", "/api/cockpit/content/images/:id", async (req, res) => {
+    const asset = await owned(req, "np_records", req.params.id);
+    if (asset.kind !== "content" || !asset.data?.image_path?.startsWith(req.user.id + "/"))
+      throw fault(404, "NOT_FOUND", "Image not found.");
+    const file = await result(req.backend.db.storage.from(imageBucket).download(asset.data.image_path));
+    res.type("png").send(Buffer.from(await file.arrayBuffer()));
+  });
+  route("get", "/api/cockpit/execution", async (req, res) => {
+    const [settings, jobs, report, assets] = await Promise.all([
+      result(req.backend.db.from("np_execution_settings").select("*").eq("creator_id", req.user.id).maybeSingle()),
+      result(req.backend.db.from("np_execution_jobs").select("*").eq("creator_id", req.user.id).order("created_at", { ascending: false }).limit(50)),
+      result(req.backend.db.from("np_execution_reports").select("snapshot,synced_at").eq("creator_id", req.user.id).maybeSingle()),
+      records(req, "content"),
+    ]);
+    res.json({ settings, jobs, report, assets: assets.map(({ id, title, caption, url, image_path }) => ({
+      id, title, caption, url, imageUrl: image_path ? `/api/cockpit/content/images/${id}` : null,
+    })) });
+  });
+  route("put", "/api/cockpit/execution/settings", async (req, res) => {
+    const settings = await rpc(req, "np_set_execution_settings", { p_actor: req.user.id, p_settings: executionSettings(req.body) });
+    res.json({ settings });
+  });
+  route("post", "/api/cockpit/execution", async (req, res) => {
+    const job = prepareExecution(req.body);
+    if (job.payload.asset) {
+      const asset = await owned(req, "np_records", job.payload.asset);
+      if (asset.kind !== "content") throw fault(400, "INVALID_INPUT", "Choose a Content Library asset.");
+    }
+    const queued = await rpc(req, "np_queue_execution", {
+      p_actor: req.user.id, p_id: job.id, p_operation: job.operation, p_payload: job.payload,
+      p_cents: job.amount, p_run_at: job.runAt,
+    });
+    res.status(202).json({ job: queued });
+  });
+  route("post", "/api/cockpit/execution/tick", async (req, res) => {
+    await rate(req, "execution-tick", 12);
+    res.json({ job: await executionService({ db: req.backend.db, actor: req.user.id, provider: onlyTraffic }).tick() });
+  });
+  route("post", "/api/cockpit/execution/:id/cancel", async (req, res) => {
+    res.json({ job: await rpc(req, "np_cancel_execution", { p_actor: req.user.id, p_id: requiredUUID(req.params.id) }) });
+  });
+  route("post", "/api/cockpit/execution/optimize", async (req, res) => {
+    await rate(req, "execution-optimize", 4);
+    const snapshot = await synchronize({ db: req.backend.db, actor: req.user.id, provider: onlyTraffic, apply: true });
+    res.json(snapshot);
+  });
+  route("post", "/api/cockpit/execution/:id/reconcile", async (req, res) => {
+    const id = requiredUUID(req.params.id);
+    const job = await owned(req, "np_execution_jobs", id);
+    if (job.status !== "review") throw fault(409, "INVALID_INPUT", "Only uncertain submissions can be reconciled.");
+    const prefixes = { cpc_purchase: "cpco", cpc_launch: "cpcp", cpc_update: "cpcp", cpc_pause: "cpcp", cpc_archive: "cpcp", cpc_stop: "cpco", cpl_cancel: "cplo" };
+    if (typeof req.body.found !== "boolean") throw fault(400, "INVALID_INPUT", "Choose whether the operation was found in Studio.");
+    const providerKey = req.body.found ? providerId(req.body.provider_id, prefixes[job.operation]) : null;
+    if (providerKey) {
+      if (job.payload.provider.id && providerKey !== job.payload.provider.id)
+        throw fault(422, "PROVIDER_ID_MISMATCH", "Use the provider ID from the original operation.");
+      const readBack = await onlyTraffic.executionStatus(job.operation, providerKey);
+      if (!readBack) throw fault(422, "PROVIDER_ID_UNVERIFIED", "OnlyTraffic could not verify that resource ID.");
+    }
+    res.json({ job: await rpc(req, "np_reconcile_execution", {
+      p_actor: req.user.id, p_id: id, p_provider_id: providerKey, p_note: text(req.body.note, "Reconciliation evidence", 300),
+    }) });
+  });
   route("get", "/api/cockpit/traffic/onlytraffic/quote", async (req, res) => {
     res.json(await onlyTraffic.quote(req.query));
   });
@@ -783,6 +915,8 @@ export function createFounderRouter({
     const count = req.body.count ?? 1;
     if (!Number.isSafeInteger(count) || count <= 0)
       throw fault(400, "INVALID_INPUT", "Variation count must be a positive whole number.");
+    const policy = await executionPolicy(req);
+    if (count > (policy?.max_variations ?? 100)) throw fault(422, "GENERATION_LIMIT", "The requested batch exceeds the owner’s variation limit.");
     if (intelligence === runIntelligence && !process.env.NP_OPENAI_API_KEY && !process.env.OPENAI_API_KEY)
       throw fault(503, "AI_NOT_CONFIGURED", "Configure the server's OpenAI key to use intelligence.");
     const [campaigns, events, conversions, content, providerReport] = await Promise.all([
@@ -812,7 +946,7 @@ export function createFounderRouter({
     });
     let output;
     try {
-      output = await intelligence({ tool, brief, count, context });
+      output = await intelligence({ tool, brief, count, context, model: policy?.ai_model || undefined });
       if (!output || typeof output !== "object" ||
           (tool === "campaign" && (!Array.isArray(output.adCopy) || output.adCopy.length !== count)) ||
           (tool === "creative" && typeof output.text !== "string"))

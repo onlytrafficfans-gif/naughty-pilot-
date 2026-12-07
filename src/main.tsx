@@ -48,6 +48,7 @@ import Dashboard, { campaignPresets } from "./Dashboard";
 import WorkspaceScreen from "./WorkspaceScreen";
 import FounderControls from "./FounderControls";
 import { Intelligence, TrafficEngine, type Run } from "./Restoration";
+import { ExecutionSettings, ImageStudio } from "./Execution";
 import { demoState } from "./demo";
 import { Settings } from "lucide-react";
 const founderBuild = import.meta.env.VITE_FOUNDER_MODE === "true";
@@ -893,6 +894,7 @@ function currentSection() {
 export function App() {
   const [founderOnly, setFounderOnly] = useState(founderBuild);
   const [command, setCommand] = useState("");
+  const [trafficAsset, setTrafficAsset] = useState("");
   const [commandTool, setCommandTool] = useState("campaign");
   const [commandRunning, setCommandRunning] = useState(false);
   const [providerSummary, setProviderSummary] = useState<any>(null);
@@ -1428,7 +1430,7 @@ export function App() {
           {state.founder_only && (
             <div className="panel np-x-settings-strip">
               <span>
-                Real spending disabled · Planning{" "}
+                Provider spending requires Settings permission · Planning{" "}
                 {state.founder_controls?.paused ? "paused" : "enabled"}
               </span>{" "}
               <button className="button" onClick={() => navigate("admin")}>
@@ -1537,7 +1539,15 @@ export function App() {
                 <button className="button primary" onClick={() => openIntelligence("creative", "", "content-studio")}>Create Content</button>
                 <button className="button" onClick={() => navigate("traffic-engine")}>Buy Traffic</button>
                 <button className="button" onClick={() => openIntelligence("campaign")}>Launch Campaign</button>
-                <button className="button" onClick={() => openIntelligence("optimize", "Review the active campaigns and prioritize improvements using recorded evidence.")}>Optimize Everything</button>
+                <button className="button" disabled={commandRunning} onClick={async () => {
+                  setCommandRunning(true);
+                  try {
+                    const report = await api("/execution/optimize", "POST", {});
+                    navigate("traffic-engine");
+                    message(`Analyzed ${report.campaigns.length} CPC campaigns. Check execution history for authorized actions.`);
+                  } catch (failure) { setError(failure.message); }
+                  finally { setCommandRunning(false); }
+                }}>Optimize Everything</button>
               </div>
               <form className="np-x-form" onSubmit={async (event) => {
                 event.preventDefault();
@@ -1561,9 +1571,12 @@ export function App() {
               </form>
             </section>
           </div>}
-          {state.founder_only && section === "traffic-engine" && <TrafficEngine api={api} />}
+          {state.founder_only && section === "traffic-engine" && <TrafficEngine api={api} assetId={trafficAsset} />}
           {state.founder_only && ["content-studio", "intelligence"].includes(section) && <>
-            {section === "content-studio" && <div className="np-x-actions"><button className="button" onClick={() => navigate("content-library")}>Open Content Library</button></div>}
+            {section === "content-studio" && <>
+              <div className="np-x-actions"><button className="button" onClick={() => { void refresh().catch(() => {}); navigate("content-library"); }}>Open Content Library</button></div>
+              <ImageStudio api={api} onAsset={(id) => { setTrafficAsset(id); navigate("traffic-engine"); }} />
+            </>}
             <Intelligence key={section} api={api} brief={intelligenceRequest.brief}
               tool={section === "content-studio" ? "creative" : intelligenceRequest.tool}
               initialRun={section === "intelligence" ? intelligenceRequest.run : undefined}
@@ -2391,6 +2404,7 @@ export function App() {
               perform={perform}
               busy={busy}
               navigate={navigate}
+              useInTraffic={state.founder_only ? (id: string) => { setTrafficAsset(id); navigate("traffic-engine"); } : undefined}
               create={(preset: any) =>
                 setModal({ type: "campaign", ...preset })
               }
@@ -2404,6 +2418,7 @@ export function App() {
               setModal={setModal}
             />
           )}
+          {section === "settings" && state.founder_only && <ExecutionSettings api={api} />}
           {section === "settings" && (
             <div className="np-settings-view">
               <Account
@@ -3306,13 +3321,13 @@ function Account({ state, busy, perform, api, copy, setModal, logout }: any) {
                 <label className="checkline" key={v}>
                   <input
                     type="checkbox"
-                    checked={form.promotion_types.includes(v)}
+                    checked={(form.promotion_types || []).includes(v)}
                     onChange={(e) =>
                       set(
                         "promotion_types",
                         e.target.checked
-                          ? [...form.promotion_types, v]
-                          : form.promotion_types.filter((t: string) => t !== v),
+                          ? [...(form.promotion_types || []), v]
+                          : (form.promotion_types || []).filter((t: string) => t !== v),
                       )
                     }
                   />

@@ -19,6 +19,8 @@ export async function testBackend() {
     ),
   );
   await pg.query("insert into np_founder(user_id) values($1)", [founderId]);
+  await pg.exec("create schema storage; create table storage.buckets(id text primary key,name text,public boolean,file_size_limit bigint,allowed_mime_types text[])");
+  await pg.exec(readFileSync(new URL("../../supabase/migrations/20261206000000_execution_engine.sql", import.meta.url), "utf8"));
   await pg.exec("set role service_role");
   const user = (id) => ({
     id,
@@ -155,10 +157,11 @@ export async function testBackend() {
           if (action === "select")
             sql = `select ${opts.count ? "count(*)" : columns} from ${table}${where()}${sort ? " order by " + sort : ""}${cap ? " limit " + cap : ""}${offset ? " offset " + offset : ""}`;
           else if (["insert", "upsert"].includes(action)) {
-            const keys = Object.keys(body);
-            sql = `insert into ${table}(${keys.join(",")}) values(${keys.map((k) => param(body[k])).join(",")})`;
+            const rows = Array.isArray(body) ? body : [body];
+            const keys = Object.keys(rows[0]);
+            sql = `insert into ${table}(${keys.join(",")}) values ${rows.map((row) => `(${keys.map((k) => param(row[k])).join(",")})`).join(",")}`;
             if (action === "upsert")
-              sql += ` on conflict(${table === "np_revoked_tokens" ? "digest" : "id"}) ${opts.ignoreDuplicates ? "do nothing" : "do update set " + keys.map((k) => `${k}=excluded.${k}`).join(",")}`;
+              sql += ` on conflict(${opts.onConflict || (table === "np_revoked_tokens" ? "digest" : "id")}) ${opts.ignoreDuplicates ? "do nothing" : "do update set " + keys.map((k) => `${k}=excluded.${k}`).join(",")}`;
             sql += " returning *";
           } else if (action === "update")
             sql = `update ${table} set ${Object.keys(body)

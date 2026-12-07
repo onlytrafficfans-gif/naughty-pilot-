@@ -42,9 +42,9 @@ export function resolveIntelligenceTool(tool) {
   throw fault(400, "INVALID_INPUT", "Choose a supported intelligence tool.");
 }
 
-export async function runIntelligence({ tool, brief, count, context }) {
-  if (tool === "campaign") return generateCampaign({ brief, count, context });
-  if (tool === "creative") return runCreativeAction({ brief, count, action: "Write promotional copy" });
+export async function runIntelligence({ tool, brief, count, context, model }) {
+  if (tool === "campaign") return generateCampaign({ brief, count, context, model });
+  if (tool === "creative") return runCreativeAction({ brief, count, action: "Write promotional copy", model });
 
   const instructions = tool === "optimize"
     ? "Review provided active OnlyTraffic CPC campaigns and compare them with relevant first-party tracking evidence. Provider spend and revenue are lifetime values in USD cents. Treat null as unavailable and avoid conclusions about pages absent from the supplied report. Prioritize testable actions and explain missing evidence."
@@ -58,5 +58,6 @@ export async function runIntelligence({ tool, brief, count, context }) {
     ].join("\n"),
     prompt: JSON.stringify({ brief, requested_variations: count, workspace: context }),
     schema,
+    model,
   });
 }

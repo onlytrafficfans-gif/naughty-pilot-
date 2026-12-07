@@ -44,6 +44,11 @@ const founderRouter = createFounderRouter({
   backend,
   intelligence: async () => ({ text: "Creative fixture copy" }),
   onlyTraffic: {
+    connection: async () => ({ connected: true, balance: 500 }),
+    buyingOptions: async () => ({ creatives: [{ id: "cpcr_fixture", name: "Approved creative", status: "active" }],
+      offers: [{ id: 21, source: "Search" }], orders: [], payments: [], pages: 1 }),
+    cpcQuote: async ({ clicks, price_per_click }) => ({ eligible: true, total: clicks * price_per_click, errors: [] }),
+    execute: async (operation) => operation === "cpc_purchase" ? "cpco_fixture" : "cpcp_fixture",
     overview: async () => ({
       balance: 20, offers: [{ id: 1, source: "Search", min_quantity: 5, prices: [{ min_quantity: 5, price: 2 }] }],
       accounts: [{ id: 10, username: "creator-fixture" }],

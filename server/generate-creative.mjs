@@ -9,7 +9,7 @@ const VISION_REQUIRED = new Set([
 ]);
 
 export async function runCreativeAction(body) {
-  const { brief, action, count } = body || {};
+  const { brief, action, count, model } = body || {};
   if (!brief?.trim()) throw new Error('A brief is required.');
 
   if (VISION_REQUIRED.has(action)) {
@@ -17,6 +17,7 @@ export async function runCreativeAction(body) {
   }
 
   const text = await openaiText({
+    model,
     system: SYSTEM,
     prompt: `Action requested: ${action}\nRequested variations: ${count ?? 1}\n\nUser brief (verbatim):\n${brief}`,
   });

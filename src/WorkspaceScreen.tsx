@@ -17,6 +17,7 @@ export default function WorkspaceScreen({
   create,
   navigate,
   busy,
+  useInTraffic,
 }: any) {
   const [editing, setEditing] = useState<any>(null);
   const [query, setQuery] = useState("");
@@ -211,6 +212,7 @@ export default function WorkspaceScreen({
         {items.map((item: any) => (
           <article className="panel" key={item.id}>
             <h2>{item.title}</h2>
+            {item.image_path && <img width="175" alt={item.title} src={`/api/cockpit/content/images/${item.id}`} />}
             <small>
               {item.source}
               {item.status ? " · " + item.status : ""}
@@ -223,6 +225,7 @@ export default function WorkspaceScreen({
             )}
             {item.due_at && <p>{new Date(item.due_at).toLocaleString()}</p>}
             <div className="np-detail-actions">
+              {kind === "content" && useInTraffic && <button className="button" onClick={() => useInTraffic(item.id)}>Use in Traffic Engine</button>}
               <button className="button" onClick={() => setEditing(item)}>
                 <Pencil size={15} />
                 Edit

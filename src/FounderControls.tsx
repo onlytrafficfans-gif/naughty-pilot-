@@ -47,7 +47,7 @@ export default function FounderControls({ api }: { api: Api }) {
     <section aria-label="Founder controls">
       <h3>Founder controls</h3>
       <p>
-        Real spending is disabled. Campaign approval records your chosen budget
+        Real spending is disabled for this planning workflow. Campaign approval records your chosen budget
         for review and dry runs.
       </p>
       {error && (

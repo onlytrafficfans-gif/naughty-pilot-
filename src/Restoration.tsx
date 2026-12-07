@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { computeForecast, DEFAULT_ASSUMPTIONS } from "./lib/forecastEngine";
+import { ExecutionPanel } from "./Execution";
 
 type Api = (path: string, method?: string, body?: unknown) => Promise<any>;
 const usd = (value: number | null | undefined) => value == null ? "—" :
@@ -7,7 +8,7 @@ const usd = (value: number | null | undefined) => value == null ? "—" :
 const number = (value: number | null | undefined) => value?.toLocaleString() ?? "—";
 const label = (value: string) => value.replaceAll("_", " ");
 
-export function TrafficEngine({ api }: { api: Api }) {
+export function TrafficEngine({ api, assetId }: { api: Api; assetId?: string }) {
   const [page, setPage] = useState(1);
   const [data, setData] = useState<any>();
   const [error, setError] = useState("");
@@ -88,7 +89,8 @@ export function TrafficEngine({ api }: { api: Api }) {
           <p>{quote.eligible ? "Eligible" : "Ineligible"} · {usd(quote.total)} total · {usd(quote.unitPrice)} per subscriber</p>
           {quote.errors.map((item: string) => <p key={item}>{label(item)}</p>)}
           {quote.warnings.map((item: string) => <p key={item}>{label(item)}</p>)}
-          <a href="https://studio.onlytraffic.com/" target="_blank" rel="noreferrer">Place an eligible order in Studio</a>
+          <p>OnlyTraffic determines the final CPL price at purchase. Review and authorize that amount in Studio.</p>
+          <a href="https://studio.onlytraffic.com/" target="_blank" rel="noreferrer">Place an eligible CPL order in Studio</a>
         </div>}
       </section>
       <section className="panel">
@@ -120,6 +122,7 @@ export function TrafficEngine({ api }: { api: Api }) {
         <button className="button" disabled={page >= data.totalPages} onClick={() => setPage(page + 1)}>Next</button>
       </div>
     </>}
+    <ExecutionPanel api={api} assetId={assetId} accounts={data?.accounts} campaigns={data?.campaigns || []} orders={data?.orders || []} />
   </div>;
 }
 
