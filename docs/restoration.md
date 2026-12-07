@@ -1,5 +1,7 @@
 # Naughty Pilot X restoration
 
+The subsequent [execution engine build](execution.md) supersedes this milestone's OnlyTraffic handoff and background-worker status.
+
 The restoration branch is `restoration/naughty-pilot-x`. The `restoration/baseline` branch preserves the starting source at `52d9989`. No production database changes were made. This slice uses the existing tables and migrations.
 
 ## Recovered and connected

@@ -2,6 +2,8 @@
 
 For the Naughty Pilot X founder workspace, see the [restoration report and setup guide](docs/restoration.md).
 
+The [execution engine guide](docs/execution.md) covers OnlyTraffic purchases, owner permissions, and the separate background worker.
+
 A working self-hosted creator traffic, campaign attribution, and peer-promotion application. Twelve working screens: Home, Traffic, Campaigns, Peer Swap, Links, Analytics, Account, Automation, Templates, Content Library, Subscriptions, and Settings. No production data is seeded.
 
 ## Run
