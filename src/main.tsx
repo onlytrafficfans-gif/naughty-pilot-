@@ -47,8 +47,10 @@ import "./styles.css";
 import Dashboard, { campaignPresets } from "./Dashboard";
 import WorkspaceScreen from "./WorkspaceScreen";
 import FounderControls from "./FounderControls";
+import { demoState } from "./demo";
 import { Settings } from "lucide-react";
 const founderBuild = import.meta.env.VITE_FOUNDER_MODE === "true";
+const publicDemo = import.meta.env.VITE_PUBLIC_DEMO === "true";
 const NAV = [
   ["Home", Home, "home"],
   ["Traffic", Activity, "traffic"],
@@ -878,10 +880,10 @@ function currentSection() {
 }
 export function App() {
   const [founderOnly, setFounderOnly] = useState(founderBuild);
-  const [boot, setBoot] = useState(true),
-    [user, setUser] = useState<any>(null),
-    [profile, setProfile] = useState<any>(null),
-    [state, setState] = useState<any>(null),
+  const [boot, setBoot] = useState(!publicDemo),
+    [user, setUser] = useState<any>(publicDemo ? demoState.user : null),
+    [profile, setProfile] = useState<any>(publicDemo ? demoState.profile : null),
+    [state, setState] = useState<any>(publicDemo ? demoState : null),
     [section, setSection] = useState(currentSection),
     [range, setRange] = useState("30"),
     [custom, setCustom] = useState({ from: today(), to: today() }),
@@ -948,7 +950,7 @@ export function App() {
     }
   }
   useEffect(() => {
-    bootup();
+    if (!publicDemo) bootup();
     const h = () => {
       setSection(currentSection());
       setModal(null);
@@ -960,10 +962,11 @@ export function App() {
     return () => window.removeEventListener("popstate", h);
   }, []);
   useEffect(() => {
-    if (user && profile?.onboarded) refresh().catch((e) => setError(e.message));
+    if (!publicDemo && user && profile?.onboarded)
+      refresh().catch((e) => setError(e.message));
   }, [range, custom.from, custom.to, model]);
   useEffect(() => {
-    if (!user || !profile?.onboarded) return;
+    if (publicDemo || !user || !profile?.onboarded) return;
     const t = setInterval(() => refresh().catch(() => {}), 30000);
     return () => clearInterval(t);
   }, [user, profile?.onboarded, range, model]);
@@ -973,6 +976,11 @@ export function App() {
     close = true,
     reload = true,
   ) {
+    if (publicDemo) {
+      message("Demo mode — changes are not saved.");
+      if (close) setModal(null);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
@@ -2329,11 +2337,15 @@ export function App() {
               api={api}
               copy={copy}
               setModal={setModal}
-              logout={() => {
-                setUser(null);
-                setState(null);
-                navigate("home");
-              }}
+              logout={() =>
+                publicDemo
+                  ? message("Demo mode stays open without a login.")
+                  : (() => {
+                      setUser(null);
+                      setState(null);
+                      navigate("home");
+                    })()
+              }
             />
           )}
           {section === "admin" && <Admin />}
