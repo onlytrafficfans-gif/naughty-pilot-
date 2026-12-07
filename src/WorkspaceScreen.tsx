@@ -134,12 +134,12 @@ export default function WorkspaceScreen({
             {kind !== "schedule" && (
               <label>
                 {kind === "content"
-                  ? "Public content URL"
+                  ? state.founder_only ? "Public content URL (optional with copy)" : "Public content URL"
                   : "Destination URL (optional)"}
                 <input
                   name="url"
                   type="url"
-                  required={kind === "content"}
+                  required={kind === "content" && !state.founder_only}
                   defaultValue={editing.url || ""}
                 />
               </label>
@@ -197,7 +197,7 @@ export default function WorkspaceScreen({
               <textarea
                 name="caption"
                 rows={4}
-                maxLength={2000}
+                maxLength={kind === "content" && state.founder_only ? Math.max(12000, editing.caption?.length || 0) : 2000}
                 defaultValue={editing.caption || ""}
               />
             </label>

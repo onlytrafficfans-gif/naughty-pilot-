@@ -42,6 +42,18 @@ app.use(
 const founderRouter = createFounderRouter({
   config: { origin: "http://127.0.0.1:4190", adminId: founderId },
   backend,
+  intelligence: async () => ({ text: "Creative fixture copy" }),
+  onlyTraffic: {
+    overview: async () => ({
+      balance: 20, offers: [{ id: 1, source: "Search", min_quantity: 5, prices: [{ min_quantity: 5, price: 2 }] }],
+      accounts: [{ id: 10, username: "creator-fixture" }],
+      orders: [],
+      campaigns: [{ id: "fixture", name: "Provider fixture", status: "paused", spendCents: 350 }],
+      totalPages: 1,
+      campaignsComplete: true,
+    }),
+    quote: async () => ({ eligible: true, total: 10, unitPrice: 2, errors: [], warnings: [] }),
+  },
   generate: async () => ({
     summary: "Browser fixture proposal",
     recommendations: ["Review this campaign"],

@@ -1,26 +1,8 @@
-// Shared scraper engine — works in Node 18+ (native fetch + regex)
-// Used by BOTH local dev server AND Vercel serverless functions
+import { readPublicPage } from "./public-page.mjs";
 
-export async function analyzeWebsite(url) {
-  const targetUrl = url.trim().startsWith('http') ? url.trim() : 'https://' + url.trim();
-
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 15000);
-
-  const response = await fetch(targetUrl, {
-    signal: controller.signal,
-    headers: {
-      'user-agent': 'Mozilla/5.0 NaughtyPilotWebsiteAnalyzer/2.0',
-      'accept': 'text/html'
-    }
-  });
-  clearTimeout(timer);
-
-  if (!response.ok) throw new Error(`Website returned ${response.status}.`);
-  const type = response.headers.get('content-type') || '';
-  if (!type.includes('text/html')) throw new Error('The URL did not return a webpage.');
-
-  const html = (await response.text()).slice(0, 1_500_000);
+export async function analyzeWebsite(url, { readPage = readPublicPage } = {}) {
+  const page = await readPage(url.trim());
+  const { html } = page;
 
   const extract = (regex) => {
     const m = html.match(regex);
@@ -38,7 +20,7 @@ export async function analyzeWebsite(url) {
     ...Array.from(html.matchAll(/<img[^>]*src=["']([^"']+)["']/gi)).map(m => m[1])
   ];
   const images = [...new Set(imageCandidates.map(src => {
-    try { return new URL(src, response.url).href; } catch { return ''; }
+    try { const image = new URL(src, page.url); return image.protocol === "https:" ? image.href : ""; } catch { return ''; }
   }).filter(src => src && !/data:|\.svg(?:\?|$)|logo|icon|avatar|favicon/i.test(src)))].slice(0, 18);
 
   const clean = (s) => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
@@ -70,7 +52,14 @@ export async function analyzeWebsite(url) {
   const adSuggestions = [...sentences].sort((a, b) => score(b) - score(a)).slice(0, 6);
 
   return {
-    url: response.url,
+    url: page.url,
+    checks: {
+      documentBytes: page.bytes,
+      serverFetchMs: page.fetchMs,
+      hasViewport: /<meta\b[^>]*name=["']viewport["']/i.test(html),
+      hasCanonical: /<link\b[^>]*rel=["']canonical["']/i.test(html),
+      hasPrimaryHeading: /<h1\b/i.test(html),
+    },
     title,
     description,
     headings,
@@ -80,7 +69,7 @@ export async function analyzeWebsite(url) {
     bodyLines,
     adSuggestions,
     profile: {
-      brand: (ogTitle || title).split(/[|–—-]/)[0]?.trim() || new URL(response.url).hostname,
+      brand: (ogTitle || title).split(/[|–—-]/)[0]?.trim() || new URL(page.url).hostname,
       positioning: tone.join(' · ') || 'Premium creator brand',
       voice: tone.includes('Luxury') ? 'Confident, exclusive, personal' : 'Direct, personal, inviting',
       primaryCta: callsToAction.find(text => /book|contact|reserve|get started|join/i.test(text)) || callsToAction[0] || 'Learn more'

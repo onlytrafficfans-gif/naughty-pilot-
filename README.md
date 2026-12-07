@@ -1,5 +1,7 @@
 # Naughty Pilot — creator growth cockpit
 
+For the Naughty Pilot X founder workspace, see the [restoration report and setup guide](docs/restoration.md).
+
 A working self-hosted creator traffic, campaign attribution, and peer-promotion application. Twelve working screens: Home, Traffic, Campaigns, Peer Swap, Links, Analytics, Account, Automation, Templates, Content Library, Subscriptions, and Settings. No production data is seeded.
 
 ## Run

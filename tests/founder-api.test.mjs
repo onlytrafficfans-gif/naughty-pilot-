@@ -63,6 +63,8 @@ test("API contract: founder access, durable workspace, approval, pause, tracking
   };
   assert.equal((await call("/api/health", { cookie: "" })).status, 200);
   assert.equal((await call("/api/cockpit/state", { cookie: "" })).status, 401);
+  assert.equal((await call("/api/cockpit/traffic/onlytraffic", { cookie: "" })).status, 401);
+  assert.equal((await call("/api/cockpit/intelligence", { cookie: "" })).status, 401);
   assert.equal(
     (await call("/api/cockpit/state", { cookie: "np_access=fixture-outsider" }))
       .status,

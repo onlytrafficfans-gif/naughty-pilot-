@@ -47,6 +47,7 @@ import "./styles.css";
 import Dashboard, { campaignPresets } from "./Dashboard";
 import WorkspaceScreen from "./WorkspaceScreen";
 import FounderControls from "./FounderControls";
+import { Intelligence, TrafficEngine, type Run } from "./Restoration";
 import { demoState } from "./demo";
 import { Settings } from "lucide-react";
 const founderBuild = import.meta.env.VITE_FOUNDER_MODE === "true";
@@ -63,6 +64,17 @@ const NAV = [
   ["Templates", Copy, "templates"],
   ["Content Library", Megaphone, "content-library"],
   ["Subscriptions", Users, "subscriptions"],
+  ["Settings", Settings, "settings"],
+  ["Content Studio", Copy, "content-studio"],
+  ["Traffic Engine", Activity, "traffic-engine"],
+  ["Intelligence", Zap, "intelligence"],
+] as const;
+const FOUNDER_NAV = [
+  ["Command Center", Home, "home"],
+  ["Content Studio", Copy, "content-studio"],
+  ["Traffic Engine", Activity, "traffic-engine"],
+  ["Campaigns", Megaphone, "campaigns"],
+  ["Intelligence", Zap, "intelligence"],
   ["Settings", Settings, "settings"],
 ] as const;
 const num = (n: any) => Number(n || 0).toLocaleString();
@@ -880,6 +892,11 @@ function currentSection() {
 }
 export function App() {
   const [founderOnly, setFounderOnly] = useState(founderBuild);
+  const [command, setCommand] = useState("");
+  const [commandTool, setCommandTool] = useState("campaign");
+  const [commandRunning, setCommandRunning] = useState(false);
+  const [providerSummary, setProviderSummary] = useState<any>(null);
+  const [intelligenceRequest, setIntelligenceRequest] = useState<{ tool: string; brief: string; run?: Run }>({ tool: "campaign", brief: "" });
   const [boot, setBoot] = useState(!publicDemo),
     [user, setUser] = useState<any>(publicDemo ? demoState.user : null),
     [profile, setProfile] = useState<any>(publicDemo ? demoState.profile : null),
@@ -919,6 +936,10 @@ export function App() {
     setNotifications(false);
     setError("");
     window.scrollTo(0, 0);
+  }
+  function openIntelligence(tool: string, brief = "", destination = "intelligence", run?: Run) {
+    setIntelligenceRequest({ tool, brief, run });
+    navigate(destination);
   }
   const rangeParams = () => {
     const end = new Date();
@@ -970,6 +991,15 @@ export function App() {
     const t = setInterval(() => refresh().catch(() => {}), 30000);
     return () => clearInterval(t);
   }, [user, profile?.onboarded, range, model]);
+  useEffect(() => {
+    setProviderSummary(null);
+    if (!user || !state?.founder_only || section !== "home") return;
+    let cancelled = false;
+    api("/traffic/onlytraffic").then((report) => {
+      if (!cancelled && report.campaignsComplete) setProviderSummary(report.campaigns);
+    }).catch(() => {});
+    return () => { cancelled = true; };
+  }, [user, state?.founder_only, section]);
   async function perform(
     fn: () => Promise<any>,
     success: string,
@@ -1052,6 +1082,13 @@ export function App() {
     p = state.profile,
     activeSwaps = state.swaps.filter((s: any) => s.status === "accepted"),
     unread = state.notifications.filter((n: any) => !n.read).length;
+  const primaryNav = state.founder_only ? FOUNDER_NAV : NAV.filter((item) => !["content-studio", "traffic-engine", "intelligence"].includes(item[2]));
+  const providerSpend = providerSummary?.every((campaign: any) => campaign.spendCents != null)
+    ? providerSummary.reduce((sum: number, campaign: any) => sum + campaign.spendCents, 0)
+    : null;
+  const providerRevenue = providerSummary?.every((campaign: any) => campaign.revenueCents != null)
+    ? providerSummary.reduce((sum: number, campaign: any) => sum + campaign.revenueCents, 0)
+    : null;
   const filteredCampaigns = state.campaigns.filter(
     (c: any) => source === "All sources" || c.source === source,
   );
@@ -1115,6 +1152,9 @@ export function App() {
       })),
   ].slice(0, 8);
   const heading: any = {
+    "content-studio": ["Content Studio", "Generate creative copy and save it to your library."],
+    "traffic-engine": ["Traffic Engine", "Compare offers, preview an order and review delivery."],
+    intelligence: ["Intelligence", "Run a skill, analyze a landing page or forecast a campaign."],
     automation: [
       "Your promotion schedule.",
       "Plan promotions and follow up on reminders.",
@@ -1166,13 +1206,13 @@ export function App() {
   };
   return (
     <div
-      className={`app-shell reference-theme ${section === "home" ? "dashboard-view" : ""}`}
+      className={`app-shell reference-theme ${section === "home" && !state.founder_only ? "dashboard-view" : ""}`}
     >
       <aside className="sidebar">
         <Brand />
-        <div className="workspace-label">CREATOR WORKSPACE</div>
+        {state.founder_only ? null : <div className="workspace-label">CREATOR WORKSPACE</div>}
         <nav aria-label="Primary navigation">
-          {NAV.map(([label, Icon, key]) => (
+          {primaryNav.map(([label, Icon, key]) => (
             <button
               key={key}
               className={section === key ? "nav-item active" : "nav-item"}
@@ -1210,6 +1250,12 @@ export function App() {
             </button>
           ))}
         </nav>
+        {state.founder_only && <details className="np-x-advanced">
+          <summary>More tools</summary>
+          {NAV.filter(([, , key]) => !primaryNav.some((item) => item[2] === key)).map(([name, Icon, key]) =>
+            <button className="nav-item" key={key} onClick={() => navigate(key)}><Icon size={18} />{name}</button>
+          )}
+        </details>}
         <div className="sidebar-bottom">
           <div className="attribution-note">
             <ShieldCheck size={19} />
@@ -1350,7 +1396,7 @@ export function App() {
                   ? `WELCOME BACK, ${p.display_name.toUpperCase()}`
                   : "YOUR CREATOR COCKPIT"}
               </span>
-              <h1>{heading[section]?.[0] || "Platform operations"}</h1>
+              <h1>{state.founder_only && section === "home" ? "Command Center" : heading[section]?.[0] || "Platform operations"}</h1>
               <p>{heading[section]?.[1] || "Separate administrator access."}</p>
             </div>
             {![
@@ -1363,6 +1409,9 @@ export function App() {
               "templates",
               "automation",
               "content-library",
+              "content-studio",
+              "traffic-engine",
+              "intelligence",
             ].includes(section) && (
               <button
                 className="button primary"
@@ -1377,7 +1426,7 @@ export function App() {
             )}
           </div>
           {state.founder_only && (
-            <div className="panel">
+            <div className="panel np-x-settings-strip">
               <span>
                 Real spending disabled · Planning{" "}
                 {state.founder_controls?.paused ? "paused" : "enabled"}
@@ -1474,7 +1523,53 @@ export function App() {
               </span>
             </div>
           )}
-          {section === "home" && (
+          {state.founder_only && section === "home" && <div className="np-x-stack">
+            <div className="mini-metrics np-x-metrics" aria-label="Business metrics">
+              <Metric label="Attributed revenue" value={money(m.revenue)} detail="Verified campaign conversions" />
+              <Metric label="Advertising spend" value={providerSpend == null ? "—" : money(providerSpend / 100)} detail="OnlyTraffic CPC lifetime" />
+              <Metric label="Recorded traffic" value={num(m.traffic)} detail="First-party events" />
+              <Metric label="Conversions" value={num(m.conversions)} detail="Verified attribution" />
+              <Metric label="Return on ad spend" value={providerSpend > 0 && providerRevenue != null ? `${(providerRevenue / providerSpend).toFixed(2)}×` : "—"} detail="OnlyTraffic CPC lifetime" />
+              <Metric label="Active provider campaigns" value={providerSummary == null ? "—" : num(providerSummary.filter((campaign: any) => campaign.status === "active").length)} detail="OnlyTraffic CPC" />
+            </div>
+            <section className="panel">
+              <div className="np-x-actions">
+                <button className="button primary" onClick={() => openIntelligence("creative", "", "content-studio")}>Create Content</button>
+                <button className="button" onClick={() => navigate("traffic-engine")}>Buy Traffic</button>
+                <button className="button" onClick={() => openIntelligence("campaign")}>Launch Campaign</button>
+                <button className="button" onClick={() => openIntelligence("optimize", "Review the active campaigns and prioritize improvements using recorded evidence.")}>Optimize Everything</button>
+              </div>
+              <form className="np-x-form" onSubmit={async (event) => {
+                event.preventDefault();
+                setCommandRunning(true);
+                setError("");
+                try {
+                  const { run } = await api("/intelligence", "POST", { tool: commandTool, brief: command });
+                  openIntelligence(commandTool, command, "intelligence", run);
+                  message("Result saved to Recent completed runs.");
+                } catch (failure) {
+                  setError(failure.message);
+                } finally {
+                  setCommandRunning(false);
+                }
+              }}>
+                <label>AI command<textarea value={command} onChange={(event) => setCommand(event.target.value)} required maxLength={6000} rows={3} placeholder="Build a campaign with a $50 daily budget." /></label>
+                <label>Operation<select value={commandTool} onChange={(event) => setCommandTool(event.target.value)}>
+                  <option value="campaign">Plan a campaign</option><option value="creative">Generate copy</option><option value="optimize">Review performance</option>
+                </select></label>
+                <button className="button primary" disabled={commandRunning}>{commandRunning ? "Running…" : "Run command"}</button>
+              </form>
+            </section>
+          </div>}
+          {state.founder_only && section === "traffic-engine" && <TrafficEngine api={api} />}
+          {state.founder_only && ["content-studio", "intelligence"].includes(section) && <>
+            {section === "content-studio" && <div className="np-x-actions"><button className="button" onClick={() => navigate("content-library")}>Open Content Library</button></div>}
+            <Intelligence key={section} api={api} brief={intelligenceRequest.brief}
+              tool={section === "content-studio" ? "creative" : intelligenceRequest.tool}
+              initialRun={section === "intelligence" ? intelligenceRequest.run : undefined}
+              onDraft={(name) => { navigate("campaigns"); setModal({ type: "campaign", name }); }} />
+          </>}
+          {section === "home" && !state.founder_only && (
             <Dashboard
               state={state}
               subscribers={subscribers}
@@ -2367,7 +2462,7 @@ export function App() {
         </main>
       </div>
       <nav className="mobile-nav" aria-label="Mobile navigation">
-        {NAV.slice(0, 7).map(([label, Icon, key]) => (
+        {primaryNav.slice(0, 7).map(([label, Icon, key]) => (
           <button
             key={key}
             className={section === key ? "active" : ""}
@@ -2432,7 +2527,7 @@ export function App() {
           )}
           {modal.type === "navigation" && (
             <div className="np-all-screens">
-              {NAV.map(([label, Icon, key]) => (
+              {(state.founder_only ? NAV : primaryNav).map(([label, Icon, key]) => (
                 <button
                   className="button"
                   key={key}

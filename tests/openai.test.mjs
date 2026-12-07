@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { openaiText } from '../server/_openai.mjs';
 import { generateCampaign } from '../server/generate-campaign.mjs';
 import { runCreativeAction } from '../server/generate-creative.mjs';
+import { intelligenceSkills, runIntelligence } from '../server/intelligence.mjs';
 const originalFetch = globalThis.fetch;
 const originalKey = process.env.NP_OPENAI_API_KEY;
 const originalStandardKey = process.env.OPENAI_API_KEY;
@@ -41,6 +42,26 @@ test('creative brief reaches the API verbatim and returns text', async () => {
   };
   assert.deepEqual(await runCreativeAction({ brief, action: 'Create variations' }), { text: 'Three creative variations' });
   await assert.rejects(runCreativeAction({ brief, action: 'Analyze the uploaded asset' }), /not implemented/);
+});
+test('restored campaign supports owner-selected variation counts and all twenty skills send their reference', async () => {
+  process.env.NP_OPENAI_API_KEY = 'test-only';
+  const output = { summary: "Example", recommendations: [], copy: [], risks: [] };
+  const campaign = { objective: "Launch", audienceNotes: "Adults", adCopy: [{ variant: "A", hook: "Discover", cta: "Learn more" }] };
+  globalThis.fetch = async (_, options) => {
+    const body = JSON.parse(options.body);
+    const schema = body.text.format.schema;
+    if (schema.properties.adCopy) {
+      assert.equal(schema.properties.adCopy.minItems, 1);
+      assert.equal(schema.properties.adCopy.maxItems, 1);
+      return completed(JSON.stringify(campaign));
+    }
+    assert.match(body.instructions, /Skill reference\.[\s\S]+# /);
+    assert.equal(JSON.parse(body.input).workspace.recordedClicks, 4);
+    return completed(JSON.stringify(output));
+  };
+  assert.deepEqual(await runIntelligence({ tool: "campaign", brief: "Launch", count: 1 }), campaign);
+  for (const { id } of intelligenceSkills)
+    assert.deepEqual(await runIntelligence({ tool: id, brief: "Review", count: 1, context: { recordedClicks: 4 } }), output);
 });
 test('errors never forward upstream credentials; refusals and incomplete responses fail clearly', async () => {
   globalThis.fetch = async () => new Response('credential-details', { status: 401 });

@@ -4589,3 +4589,59 @@ body {
     font-size: 7px;
   }
 }
+.np-x-stack,
+.np-x-form,
+.np-x-form fieldset {
+  display: grid;
+  gap: 1rem;
+}
+.np-x-form {
+  margin-block: 1rem;
+}
+.np-x-form fieldset {
+  border: 1px solid #363139;
+  padding: 1rem;
+  min-width: 0;
+}
+.np-x-form label {
+  display: grid;
+  gap: .4rem;
+}
+.np-x-form .button {
+  justify-self: start;
+}
+.np-x-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .6rem;
+}
+.np-x-copy,
+.np-x-result {
+  overflow-wrap: anywhere;
+}
+.np-x-copy {
+  white-space: pre-wrap;
+}
+.np-x-result {
+  margin-top: 1.25rem;
+}
+.np-x-stack > .panel,
+.np-x-settings-strip {
+  padding: clamp(.85rem, 2vw, 1.5rem);
+}
+.np-x-stack > .panel .panel-heading {
+  padding: 0 0 .8rem;
+}
+.np-x-settings-strip {
+  margin-bottom: .75rem;
+}
+.mobile-nav button[aria-current] span {
+  white-space: normal;
+}
+.np-x-advanced {
+  padding: .75rem 1rem;
+}
+.np-x-advanced summary {
+  cursor: pointer;
+}

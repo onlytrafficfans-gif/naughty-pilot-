@@ -1,5 +1,5 @@
 // Server-only OpenAI Responses API adapter. Never expose this key to Vite.
-export async function openaiText({ system, prompt, schema, timeoutMs = 45000 }) {
+export async function openaiText({ system, prompt, schema, timeoutMs = Number(process.env.NP_OPENAI_TIMEOUT_MS || 40000) }) {
   const key = process.env.NP_OPENAI_API_KEY || process.env.OPENAI_API_KEY;
   if (!key) throw new Error('OpenAI is not configured. Set NP_OPENAI_API_KEY on the server.');
 
@@ -13,7 +13,7 @@ export async function openaiText({ system, prompt, schema, timeoutMs = 45000 }) 
         instructions: system,
         input: prompt,
         store: false,
-        max_output_tokens: 2000,
+        max_output_tokens: Number(process.env.NP_OPENAI_MAX_OUTPUT_TOKENS || 4000),
         ...(schema ? { text: { format: { type: 'json_schema', name: 'campaign', strict: true, schema } } } : {}),
       }),
       signal: AbortSignal.timeout(timeoutMs),

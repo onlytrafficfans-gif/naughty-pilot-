@@ -16,7 +16,7 @@ test("founder controls preserve cockpit and enforce pause and explicit approval"
   await page.getByLabel("Password", { exact: true }).fill("fixture-password");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(
-    page.getByRole("heading", { name: "Your growth, at a glance." }),
+    page.getByRole("heading", { name: "Command Center" }),
   ).toBeVisible();
   await page
     .getByRole("button", { name: "Founder controls", exact: true })
@@ -73,9 +73,9 @@ test('founder sign-in reveals missing setup and recovers when the API is ready',
   await page.getByLabel('Email address').fill('founder@example.com');
   await page.getByLabel('Password', { exact: true }).fill('fixture-password');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
-  await expect(page.getByRole('heading', { name: 'Your growth, at a glance.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Command Center' })).toBeVisible();
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Your growth, at a glance.' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Command Center' })).toBeVisible();
   expect(issues).toEqual([]);
 });
 
@@ -90,4 +90,38 @@ test('founder sign-in handles a hosting error page without a JSON crash', async 
   await expect(page.getByRole('alert')).not.toContainText('Unexpected token');
   await expect(page.getByRole('button', { name: 'Sign in', exact: true })).toBeEnabled();
   await page.screenshot({ path: `/tmp/np-founder-auth-${info.project.name}.png` });
+});
+
+test("Command Center generates and saves copy and previews a provider quote", async ({ page }, info) => {
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  await page.goto("/");
+  await page.getByLabel("Email address").fill("founder@example.com");
+  await page.getByLabel("Password", { exact: true }).fill("fixture-password");
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Command Center" })).toBeVisible();
+  await page.screenshot({ path: `/tmp/np-x-${info.project.name}.png` });
+  await page.getByRole("button", { name: "Founder controls", exact: true }).click();
+  const resume = page.getByRole("button", { name: "Resume planning" });
+  await expect(resume).toBeVisible();
+  if (await resume.isEnabled()) await resume.click();
+  await expect(page.getByRole("button", { name: "Generate proposal" })).toBeEnabled();
+  await page.goto("/home");
+  await page.getByRole("button", { name: "Create Content", exact: true }).click();
+  await page.getByLabel("Brief").fill("Write a short launch caption.");
+  await page.getByRole("button", { name: "Run tool" }).click();
+  await expect(page.getByText("Creative fixture copy", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Save copy to Content Library" }).click();
+  await expect(page.getByRole("button", { name: "Saved to Content Library" })).toBeDisabled();
+  await page.getByRole("button", { name: "Open Content Library" }).click();
+  await page.reload();
+  await expect(page.getByText("Creative fixture copy", { exact: true }).first()).toBeVisible();
+  await page.goto("/traffic-engine");
+  await expect(page.getByText("Provider fixture", { exact: true })).toBeVisible();
+  await page.getByRole("button", { name: "Select offer 1" }).click();
+  await page.getByLabel("OnlyFans account").selectOption("10");
+  await page.getByLabel("Subscribers", { exact: true }).fill("5");
+  await page.getByRole("button", { name: "Get OnlyTraffic quote" }).click();
+  await expect(page.getByText("Eligible · $10.00 total · $2.00 per subscriber")).toBeVisible();
+  expect(errors).toEqual([]);
 });

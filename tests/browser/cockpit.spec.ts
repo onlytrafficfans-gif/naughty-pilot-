@@ -265,10 +265,10 @@ test("creator onboarding, tracked links, real metrics, campaigns, integrations a
     ),
   ).toBe(true);
   await page.screenshot({
-    path: `/workspace/naughty-pilot-/work/dashboard-foundation-${testInfo.project.name}.png`,
+    path: testInfo.outputPath("dashboard-foundation.png"),
   });
   await page.screenshot({
-    path: `/workspace/naughty-pilot-/work/cockpit-${testInfo.project.name}.png`,
+    path: testInfo.outputPath("cockpit.png"),
     fullPage: true,
   });
   await navigation
@@ -306,7 +306,7 @@ test("creator onboarding, tracked links, real metrics, campaigns, integrations a
     ),
   ).toBe(true);
   await page.screenshot({
-    path: `/workspace/naughty-pilot-/work/peer-swap-${testInfo.project.name}.png`,
+    path: testInfo.outputPath("peer-swap.png"),
     fullPage: true,
   });
   await navigation
@@ -349,7 +349,7 @@ test("creator onboarding, tracked links, real metrics, campaigns, integrations a
     ),
   ).toBe(true);
   await page.screenshot({
-    path: `/workspace/naughty-pilot-/work/subscription-connections-${testInfo.project.name}.png`,
+    path: testInfo.outputPath("subscription-connections.png"),
     fullPage: true,
   });
   await navigation.getByRole("button", { name: "Home", exact: true }).click();
@@ -407,7 +407,7 @@ test("creator onboarding, tracked links, real metrics, campaigns, integrations a
       page.getByRole("navigation", { name: "Mobile navigation", exact: true }),
     ).toBeVisible();
   await page.screenshot({
-    path: `/workspace/naughty-pilot-/work/content-library-${testInfo.project.name}.png`,
+    path: testInfo.outputPath("content-library.png"),
     fullPage: true,
   });
   await openScreen("Templates");
@@ -448,7 +448,7 @@ test("creator onboarding, tracked links, real metrics, campaigns, integrations a
       .getByText("Reddit · completed", { exact: true }),
   ).toBeVisible();
   await page.screenshot({
-    path: `/workspace/naughty-pilot-/work/automation-${testInfo.project.name}.png`,
+    path: testInfo.outputPath("automation.png"),
     fullPage: true,
   });
   await openScreen("Subscriptions");

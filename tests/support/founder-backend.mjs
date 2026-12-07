@@ -100,9 +100,10 @@ export async function testBackend() {
           body = value;
           return q;
         },
-        upsert: (value) => {
+        upsert: (value, options = {}) => {
           action = "upsert";
           body = value;
+          opts = options;
           return q;
         },
         update: (value) => {
@@ -157,7 +158,7 @@ export async function testBackend() {
             const keys = Object.keys(body);
             sql = `insert into ${table}(${keys.join(",")}) values(${keys.map((k) => param(body[k])).join(",")})`;
             if (action === "upsert")
-              sql += ` on conflict(${table === "np_revoked_tokens" ? "digest" : "id"}) do update set ${keys.map((k) => `${k}=excluded.${k}`).join(",")}`;
+              sql += ` on conflict(${table === "np_revoked_tokens" ? "digest" : "id"}) ${opts.ignoreDuplicates ? "do nothing" : "do update set " + keys.map((k) => `${k}=excluded.${k}`).join(",")}`;
             sql += " returning *";
           } else if (action === "update")
             sql = `update ${table} set ${Object.keys(body)

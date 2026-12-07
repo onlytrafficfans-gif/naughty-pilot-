@@ -16,6 +16,9 @@ import {
   SWAP_TYPES,
 } from "../cockpit/metrics.mjs";
 import { openaiJSON } from "../_openai.mjs";
+import { analyzeWebsite } from "../_shared.mjs";
+import { intelligenceSkills, resolveIntelligenceTool, runIntelligence } from "../intelligence.mjs";
+import { createOnlyTraffic } from "../onlytraffic.mjs";
 
 const cookieOptions = {
   httpOnly: true,
@@ -54,6 +57,9 @@ export function createFounderRouter({
   config: suppliedConfig,
   backend,
   generate = openaiJSON,
+  intelligence = runIntelligence,
+  analyzeLandingPage = analyzeWebsite,
+  onlyTraffic = createOnlyTraffic(),
 } = {}) {
   const router = express.Router();
   router.use((req, res, next) => {
@@ -521,16 +527,22 @@ export function createFounderRouter({
       throw fault(404, "NOT_FOUND", "Not found.");
     return req.params.kind;
   };
-  const workspaceValues = async (req, kind) => {
+  const workspaceValues = async (req, kind, previousCaptionLength = 0) => {
     const b = req.body;
     const data = {
       title: text(b.title, "Title", 100),
       source: text(b.source || "Reddit", "Source", 80),
-      caption: String(b.caption || "").slice(0, 2000),
+      caption: String(b.caption || ""),
     };
+    const captionLimit = kind === "content" ? Math.max(12000, previousCaptionLength) : 2000;
+    if (kind === "content" && data.caption.length > captionLimit)
+      throw fault(400, "INVALID_INPUT", `Keep the caption within ${captionLimit} characters.`);
+    data.caption = data.caption.slice(0, captionLimit);
     if (!SOURCES.includes(data.source))
       throw fault(400, "INVALID_INPUT", "Choose a supported traffic source.");
-    if (kind === "content" || b.url) data.url = safeUrl(b.url);
+    if (b.url) data.url = safeUrl(b.url);
+    else if (kind === "content" && !data.caption.trim())
+      throw fault(400, "INVALID_INPUT", "Add a content URL or copy.");
     if (kind === "schedule") {
       const d = new Date(b.due_at);
       if (!Number.isFinite(d.getTime()))
@@ -568,7 +580,7 @@ export function createFounderRouter({
     const kind = workspaceKind(req),
       old = await owned(req, "np_records", req.params.id);
     if (old.kind !== kind) throw fault(404, "NOT_FOUND", "Not found.");
-    const data = await workspaceValues(req, kind);
+    const data = await workspaceValues(req, kind, old.data?.caption?.length);
     res.json({
       item: flatten(
         await result(
@@ -740,6 +752,96 @@ export function createFounderRouter({
       data_limit: 10000,
       data_truncated: events.length >= 10000 || conversions.length >= 10000,
     });
+  });
+  route("get", "/api/cockpit/traffic/onlytraffic", async (req, res) => {
+    res.json(await onlyTraffic.overview(req.query.page ?? "1"));
+  });
+  route("get", "/api/cockpit/traffic/onlytraffic/quote", async (req, res) => {
+    res.json(await onlyTraffic.quote(req.query));
+  });
+  route("post", "/api/cockpit/intelligence/landing-page", async (req, res) => {
+    const url = text(req.body.url, "Landing page URL", 2048);
+    await rate(req, "landing-page", 8);
+    try {
+      const { title, url: pageUrl, description, headings, callsToAction, adSuggestions, profile, checks } =
+        await analyzeLandingPage(url);
+      res.json({ title, url: pageUrl, description, headings, callsToAction, adSuggestions, profile, checks });
+    } catch {
+      throw fault(422, "LANDING_PAGE_UNAVAILABLE", "Could not analyze the page. Use the final public HTTPS URL and make sure the page serves HTML.");
+    }
+  });
+  route("get", "/api/cockpit/intelligence", async (req, res) => {
+    const history = await result(
+      req.backend.db.from("np_agent_runs").select("id,status,created_at,result")
+        .eq("creator_id", req.user.id).order("created_at", { ascending: false }).limit(30),
+    );
+    res.json({ skills: intelligenceSkills, history: history.filter((run) => run.result?.tool) });
+  });
+  route("post", "/api/cockpit/intelligence", async (req, res) => {
+    const tool = resolveIntelligenceTool(req.body.tool);
+    const brief = text(req.body.brief, "Brief", 6000);
+    const count = req.body.count ?? 1;
+    if (!Number.isSafeInteger(count) || count <= 0)
+      throw fault(400, "INVALID_INPUT", "Variation count must be a positive whole number.");
+    if (intelligence === runIntelligence && !process.env.NP_OPENAI_API_KEY && !process.env.OPENAI_API_KEY)
+      throw fault(503, "AI_NOT_CONFIGURED", "Configure the server's OpenAI key to use intelligence.");
+    const [campaigns, events, conversions, content, providerReport] = await Promise.all([
+      result(req.backend.db.from("np_campaigns").select("id,status,data")
+        .eq("creator_id", req.user.id).order("created_at", { ascending: false }).limit(30)),
+      eventRows(req, req.user.id),
+      conversionRows(req, req.user.id),
+      result(req.backend.db.from("np_records").select("data").eq("creator_id", req.user.id)
+        .eq("kind", "content").order("created_at", { ascending: false }).limit(20)),
+      tool === "optimize" && onlyTraffic.campaignReport
+        ? onlyTraffic.campaignReport().catch(() => null)
+        : null,
+    ]);
+    const context = {
+      campaigns: campaigns.map(({ id, status, data }) => {
+        const measured = aggregate(events.filter((row) => row.campaign_id === id), conversions.filter((row) => row.campaign_id === id));
+        return { name: data?.name, status, source: data?.source, plannedCost: data?.cost,
+          recordedClicks: measured.clicks, attributedConversions: measured.conversions, attributedRevenue: measured.revenue };
+      }),
+      content: content.map(({ data }) => ({ title: data?.title, source: data?.source })),
+      historyCapped: events.length >= 10000 || conversions.length >= 10000,
+      onlyTrafficCpcLifetime: providerReport,
+    };
+    const run = await rpc(req, "np_start_agent", {
+      p_actor: req.user.id,
+      p_agent: tool === "creative" ? "copywriter" : tool === "optimize" ? "analyst" : "planner",
+    });
+    let output;
+    try {
+      output = await intelligence({ tool, brief, count, context });
+      if (!output || typeof output !== "object" ||
+          (tool === "campaign" && (!Array.isArray(output.adCopy) || output.adCopy.length !== count)) ||
+          (tool === "creative" && typeof output.text !== "string"))
+        throw new Error("Unexpected intelligence output");
+    } catch {
+      await rpc(req, "np_finish_agent", {
+        p_actor: req.user.id, p_id: run.id, p_result: null, p_failed: true,
+      });
+      throw fault(502, "INTELLIGENCE_FAILED", "Generation failed. Check model access, output limits and billing, or retry with a smaller request.");
+    }
+    const finished = await rpc(req, "np_finish_agent", {
+      p_actor: req.user.id, p_id: run.id, p_result: { tool, output }, p_failed: false,
+    });
+    if (finished.status !== "completed")
+      throw fault(423, "PAUSED", "Planning was paused and this result was discarded.");
+    res.json({ run: finished });
+  });
+  route("post", "/api/cockpit/intelligence/:id/save-copy", async (req, res) => {
+    const id = requiredUUID(req.params.id);
+    const run = await owned(req, "np_agent_runs", id);
+    const output = run.result?.output;
+    const copy = output?.text || output?.copy?.join("\n\n");
+    if (run.status !== "completed" || typeof copy !== "string" || !copy.trim())
+      throw fault(422, "COPY_UNAVAILABLE", "This run has no creative copy to save.");
+    await result(req.backend.db.from("np_records").upsert({
+      id, creator_id: req.user.id, kind: "content",
+      data: { title: `Generated copy · ${id.slice(0, 8)}`, source: "Other", caption: copy },
+    }, { onConflict: "id", ignoreDuplicates: true }));
+    res.status(201).json({ id });
   });
   route("get", "/api/cockpit/admin", async (req, res) => {
     const [c, cs, audit, runs] = await Promise.all([
